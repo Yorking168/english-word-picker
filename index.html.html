@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f6fa">
+<title>BIP-39 英文词表测试工具</title>
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--ink:#202431;--muted:#737b8c;--line:#e5e8ef;--blue:#2864e8;--green:#16834a;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:25px 15px calc(30px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:auto}.head{text-align:center;margin:6px 0 22px}.head h1{font-size:23px;margin:0 0 7px}.head p{font-size:13px;color:var(--muted);margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:14px;box-shadow:0 5px 18px rgba(28,39,70,.035)}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-bottom:14px}.dot{width:8px;height:8px;border-radius:50%;background:#d99b22;flex:none}.dot.ok{background:#16a05a}.dot.err{background:#d92d20}
+.result{min-height:130px;border:1px solid var(--line);border-radius:12px;padding:14px;background:#fbfcff;font-size:17px;line-height:1.85;overflow-wrap:anywhere;user-select:text}
+.placeholder{color:#a0a6b2;font-size:14px;text-align:center;padding:28px 4px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:14px}
+button{height:49px;border:0;border-radius:12px;font-size:16px;font-weight:650;cursor:pointer}.primary{background:var(--blue);color:#fff}.secondary{background:#edf2ff;color:var(--blue)}button:disabled{opacity:.45;cursor:not-allowed}
+.toast{min-height:20px;text-align:center;font-size:13px;color:var(--green);margin-top:9px}
+.warning{border:1px solid #f0d8a8;background:#fff9eb;border-radius:13px;padding:13px 14px;color:#76520b;font-size:12px;line-height:1.65}
+.meta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:9px;gap:8px}
+.foot{text-align:center;color:#8b91a0;font-size:11px;line-height:1.6;margin:14px 8px}
+</style>
+</head>
+<body>
+<main>
+<header class="head"><h1>BIP-39 英文词表工具</h1><p>12 个英文单词 · 标准校验 · 中文界面</p></header>
+<section class="card">
+ <div class="status"><span id="dot" class="dot"></span><span id="status">正在加载并核对 BIP-39 官方英文词表…</span></div>
+ <div id="result" class="result"><div class="placeholder">词表加载完成后，点击“生成”</div></div>
+ <div class="meta"><span id="valid">尚未生成</span><span>12 个单词，以空格分隔</span></div>
+ <div class="actions">
+  <button class="primary" id="generate" disabled>生成</button>
+  <button class="secondary" id="copy" disabled>复制</button>
+ </div>
+ <div class="toast" id="toast" aria-live="polite"></div>
+</section>
+<div class="warning"><b>重要安全提醒</b><br>这是用于学习和测试 BIP-39 规则的网页，不是安全钱包。不要用它生成或保存真实资产的钱包助记词；不要把真实助记词输入网页、上传 GitHub 或发给任何人。真实钱包请在 imToken 官方应用内创建。</div>
+<p class="foot">使用 BIP-39 标准英文词表（2048 词）及浏览器加密随机数与 SHA-256 校验。需要联网加载词表，并要求 HTTPS 安全环境。</p>
+</main>
+<script>
+const WORDLIST_URL='https://raw.githubusercontent.com/bitcoin/bips/master/bip-0039/english.txt';
+const statusEl=document.getElementById('status'),dot=document.getElementById('dot');
+const genBtn=document.getElementById('generate'),copyBtn=document.getElementById('copy');
+const resultEl=document.getElementById('result'),validEl=document.getElementById('valid'),toast=document.getElementById('toast');
+let words=[],phrase='';
+function setStatus(message,kind){statusEl.textContent=message;dot.className='dot'+(kind==='ok'?' ok':kind==='err'?' err':'');}
+async function loadWords(){
+ try{
+  const response=await fetch(WORDLIST_URL,{cache:'no-store'});
+  if(!response.ok)throw new Error('词表下载失败（HTTP '+response.status+'）');
+  const text=await response.text();
+  const list=text.trim().split(/\r?\n/).map(x=>x.trim());
+  if(list.length!==2048||new Set(list).size!==2048)throw new Error('词表完整性检查未通过');
+  words=list;setStatus('BIP-39 英文词表已核对：2048 个单词','ok');genBtn.disabled=false;
+ }catch(e){setStatus('无法加载词表：请检查网络后刷新页面','err');validEl.textContent=e.message; }
+}
+function bytesToBits(bytes){return Array.from(bytes,b=>b.toString(2).padStart(8,'0')).join('');}
+async function makeMnemonic(){
+ if(!globalThis.crypto?.getRandomValues||!globalThis.crypto?.subtle)throw new Error('当前环境不支持安全随机数或 SHA-256，请使用 HTTPS 的 Safari 打开');
+ // BIP-39 12 words = 128 bits entropy + 4 checksum bits.
+ const entropy=new Uint8Array(16);crypto.getRandomValues(entropy);
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',entropy));
+ const bits=bytesToBits(entropy)+bytesToBits(digest).slice(0,4);
+ const out=[];
+ for(let i=0;i<12;i++){const idx=parseInt(bits.slice(i*11,(i+1)*11),2);out.push(words[idx]);}
+ return out.join(' ');
+}
+genBtn.addEventListener('click',async()=>{
+ genBtn.disabled=true;toast.textContent='正在生成…';
+ try{
+  phrase=await makeMnemonic();resultEl.textContent=phrase;validEl.textContent='已按 BIP-39 12 词规则生成并校验';copyBtn.disabled=false;toast.textContent='';
+ }catch(e){toast.textContent=e.message;validEl.textContent='生成失败';}
+ finally{genBtn.disabled=false;}
+});
+copyBtn.addEventListener('click',async()=>{
+ if(!phrase)return;
+ try{await navigator.clipboard.writeText(phrase);toast.textContent='已复制';}
+ catch(e){const t=document.createElement('textarea');t.value=phrase;document.body.appendChild(t);t.select();try{document.execCommand('copy');toast.textContent='已复制';}catch(_){toast.textContent='复制失败，请长按单词结果复制';}t.remove();}
+});
+loadWords();
+</script>
+</body></html>
